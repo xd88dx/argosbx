@@ -997,7 +997,7 @@ cat >> "$HOME/agsbx/xr.json" <<EOF
       "protocol": "freedom",
       "tag": "direct",
       "settings": {
-      "domainStrategy":"${xryx}"
+      "domainStrategy": "${xryx}"
      }
     },
     {
@@ -1026,7 +1026,7 @@ cat >> "$HOME/agsbx/xr.json" <<EOF
       "tag":"warp-out",
       "protocol":"freedom",
         "settings":{
-        "domainStrategy":"${wxryx}"
+        "domainStrategy": "${wxryx}"
        },
       "streamSettings": {
       "sockopt": {
