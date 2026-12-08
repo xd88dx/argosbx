@@ -62,6 +62,30 @@ export name=${name:-''}
 export oap=${oap:-''}
 v46url="https://icanhazip.com"
 agsbxurl="https://raw.githubusercontent.com/xd88dx/argosbx/main/argosbx.sh"
+# 带断点续传+重试+完整性校验的内核下载函数
+# 用法: dl_core <url> <输出路径> <最小字节数>; 失败返回1(调用链逐层 return 1 直至中断 rep)
+dl_core(){
+local url="$1" out="$2" minsize="$3" i try=1 ranged=1
+# 预探测: 服务端是否支持 Range(206), 不支持则降级为普通下载
+if curl -sIL -m 15 -r 0-0 "$url" 2>/dev/null | grep -qiE 'HTTP/[^ ]* 206'; then ranged=1; else ranged=0; fi
+while [ "$try" -le 5 ]; do
+  if [ "$ranged" = 1 ]; then
+    # -C - 断点续传; -f 拒绝HTTP错误页; --retry 应对连接抖动; -m 单次超时
+    curl -fL -C - --retry 2 --retry-delay 2 --connect-timeout 15 -m 180 -o "$out" "$url" && break
+  else
+    curl -fL --retry 2 --retry-delay 2 --connect-timeout 15 -m 180 -o "$out" "$url" && break
+  fi
+  try=$((try+1))
+  echo "内核下载第$((try-1))次未完成, 重试中..." >&2
+  sleep 2
+done
+# 完整性校验: 存在 + 体积达标 + 是ELF二进制(排除HTML错误页)
+if [ -f "$out" ] && [ "$(wc -c < "$out")" -ge "$minsize" ] && head -c 4 "$out" | grep -q $'\x7fELF'; then
+  return 0
+fi
+echo "内核下载失败或文件不完整: $out (期望>=$minsize字节)" >&2
+return 1
+}
 showmode(){
 [ -s "$HOME/agsbx/sh.txt" ] && echo "上次输入的完整脚本：$(cat "$HOME/agsbx/sh.txt")"
 echo "Argosbx脚本一键SSH命令生器在线网址：https://yonggekkk.github.io/argosbx/"
@@ -180,13 +204,13 @@ case "$warp" in *x6*) xryx='ForceIPv6' ;; *x*) xryx='ForceIPv4v6' ;; *) xryx='Fo
 fi
 }
 upxray(){
-url="https://github.com/yonggekkk/argosbx/releases/download/argosbx/xray-$cpu"; out="$HOME/agsbx/xray"; (command -v curl >/dev/null 2>&1 && curl -Lo "$out" -# --retry 2 "$url") || (command -v wget>/dev/null 2>&1 && timeout 3 wget -O "$out" --tries=2 "$url")
+url="https://github.com/yonggekkk/argosbx/releases/download/argosbx/xray-$cpu"; dl_core "$url" "$HOME/agsbx/xray" 5000000 || return 1
 chmod +x "$HOME/agsbx/xray"
 sbcore=$("$HOME/agsbx/xray" version 2>/dev/null | awk '/^Xray/{print $2}')
 echo "已安装Xray正式版内核：$sbcore"
 }
 upsingbox(){
-url="https://github.com/yonggekkk/argosbx/releases/download/argosbx/sing-box-$cpu"; out="$HOME/agsbx/sing-box"; (command -v curl>/dev/null 2>&1 && curl -Lo "$out" -# --retry 2 "$url") || (command -v wget>/dev/null 2>&1 && timeout 3 wget -O "$out" --tries=2 "$url")
+url="https://github.com/yonggekkk/argosbx/releases/download/argosbx/sing-box-$cpu"; dl_core "$url" "$HOME/agsbx/sing-box" 8000000 || return 1
 chmod +x "$HOME/agsbx/sing-box"
 sbcore=$("$HOME/agsbx/sing-box" version 2>/dev/null | awk '/version/{print $NF}')
 echo "已安装Sing-box正式版内核：$sbcore"
@@ -210,7 +234,7 @@ echo
 echo "=========启用xray内核========="
 mkdir -p "$HOME/agsbx/xrk"
 if [ ! -e "$HOME/agsbx/xray" ]; then
-upxray
+upxray || return 1
 fi
 cat > "$HOME/agsbx/xr.json" <<EOF
 {
@@ -560,7 +584,7 @@ installsb(){
 echo
 echo "=========启用Sing-box内核========="
 if [ ! -e "$HOME/agsbx/sing-box" ]; then
-upsingbox
+upsingbox || return 1
 fi
 cat > "$HOME/agsbx/sb.json" <<EOF
 {
@@ -1187,7 +1211,7 @@ fi
 }
 ins(){
 if [ "$nvp" != yes ] && [ "$tup" != yes ] && [ "$anp" != yes ] && [ "$arp" != yes ] && [ "$ssp" != yes ] && [ "$snp" != yes ]; then
-installxray
+installxray || return 1
 xrsbhy2
 xrsbvm
 xrsbso
@@ -1195,7 +1219,7 @@ warpsx
 xrsbout
 tup="tuptargo"; anp="anptargo"; arp="arptargo"; ssp="ssptargo"; nvp="nvptargo"; snp="snptargo"
 elif [ "$xhp" != yes ] && [ "$vlp" != yes ] && [ "$vxp" != yes ] && [ "$vwp" != yes ] && [ "$xup" != yes ] && [ "$xcp" != yes ]; then
-installsb
+installsb || return 1
 xrsbhy2
 xrsbvm
 xrsbso
@@ -1203,8 +1227,8 @@ warpsx
 xrsbout
 xhp="xhptargo"; vlp="vlptargo"; vxp="vxptargo"; vwp="vwptargo"; xup="xuptargo"; xcp="xcptargo"
 else
-installsb
-installxray
+installsb || return 1
+installxray || return 1
 xrsbhy2
 xrsbvm
 xrsbso
@@ -1217,7 +1241,7 @@ echo "=========启用Cloudflared-argo内核========="
 if [ ! -e "$HOME/agsbx/cloudflared" ]; then
 argocore=$({ command -v curl >/dev/null 2>&1 && curl -Ls https://data.jsdelivr.com/v1/package/gh/cloudflare/cloudflared || wget -qO- https://data.jsdelivr.com/v1/package/gh/cloudflare/cloudflared; } | grep -Eo '"[0-9.]+"' | sed -n 1p | tr -d '",')
 echo "下载Cloudflared-argo最新正式版内核：$argocore"
-url="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$cpu"; out="$HOME/agsbx/cloudflared"; (command -v curl>/dev/null 2>&1 && curl -Lo "$out" -# --retry 2 "$url") || (command -v wget>/dev/null 2>&1 && timeout 3 wget -O "$out" --tries=2 "$url")
+url="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$cpu"; dl_core "$url" "$HOME/agsbx/cloudflared" 5000000 || return 1
 chmod +x "$HOME/agsbx/cloudflared"
 fi
 cftupr=$([ -n "$agqc" ] && echo 'quic' || echo 'http2'); echo "$cftupr" > "$HOME/agsbx/cftupr.log"
@@ -2768,7 +2792,7 @@ for P in /proc/[0-9]*; do [ -L "$P/exe" ] || continue; TARGET=$(readlink -f "$P/
 kill -15 $(pgrep -f 'agsbx/c' 2>/dev/null) >/dev/null 2>&1
 argocore=$({ command -v curl >/dev/null 2>&1 && curl -Ls https://data.jsdelivr.com/v1/package/gh/cloudflare/cloudflared || wget -qO- https://data.jsdelivr.com/v1/package/gh/cloudflare/cloudflared; } | grep -Eo '"[0-9.]+"' | sed -n 1p | tr -d '",')
 echo "下载Cloudflared-argo最新正式版内核：$argocore"
-url="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$cpu"; out="$HOME/agsbx/cloudflared"; (command -v curl>/dev/null 2>&1 && curl -Lo "$out" -# --retry 2 "$url") || (command -v wget>/dev/null 2>&1 && timeout 3 wget -O "$out" --tries=2 "$url")
+url="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$cpu"; dl_core "$url" "$HOME/agsbx/cloudflared" 5000000 || exit 1
 chmod +x "$HOME/agsbx/cloudflared"
 if [ -e "$HOME/agsbx/sbargotoken.log" ]; then
 if pidof systemd >/dev/null 2>&1; then
@@ -2861,7 +2885,7 @@ certificateHTA="$HOME/agsbx/cert.crt"
 keyHTA="$HOME/agsbx/private.key"
 echo "HY2/TUIC/Anytls/Xhttp-tls将使用自签证书的TLS"
 fi
-ins
+ins || exit 1
 if [ -n "$sub" ]; then
 subtokenipsub(){
 if [ -z "$subid" ]; then
