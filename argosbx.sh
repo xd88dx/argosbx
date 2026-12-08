@@ -2178,13 +2178,11 @@ echo "- ${sxname}tuic5-$hostname"
 }
 fi
 if grep socks5-xr "$HOME/agsbx/xr.json" >/dev/null 2>&1 || grep socks5-sb "$HOME/agsbx/sb.json" >/dev/null 2>&1; then
-echo "💣【 Socks5 】客户端信息如下："
+echo "💣【 Socks5 】节点信息如下："
 port_so=$(cat "$HOME/agsbx/port_so")
-echo "请配合其他应用内置代理使用，勿做节点直接使用"
-echo "客户端地址：$server_ip"
-echo "客户端端口：$port_so"
-echo "客户端用户名：$uuid"
-echo "客户端密码：$uuid"
+so_link="socks5://${uuid}:${uuid}@${server_ip}:${port_so}#${sxname}Socks5-$hostname"
+echo "$so_link" >> "$HOME/agsbx/jhsub.txt"
+echo "$so_link"
 echo
 fi
 argodomain=$(cat "$HOME/agsbx/sbargoym.log" 2>/dev/null)
